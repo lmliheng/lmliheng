@@ -74,7 +74,8 @@ const deployment = await json('/v13/deployments', {
     name: NAME,
     target: 'production',
     files: uploaded,
-    projectSettings: { framework: null, cleanUrls: true },
+    // cleanUrls 由产物根目录的 vercel.json 提供（projectSettings 不接受该字段）
+    projectSettings: { framework: null },
   }),
 })
 console.log(`deployment ${deployment.id} ${deployment.url}`)
