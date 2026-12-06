@@ -1,0 +1,32 @@
+name: Vercel 项目设置（临时）
+
+# 只做一件事：把 nn-zero-to-hero-docs 的 Clean URLs 打开，让 /01-micrograd-backprop 直达 01-….html。
+# 用完即删。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 开 Clean URLs
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          API=https://api.vercel.com
+          id=$(curl -sS -H "Authorization: Bearer $VERCEL_TOKEN" "$API/v9/projects?limit=100" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s).projects.find(x=>x.name==="nn-zero-to-hero-docs");console.log(p?p.id:"")})')
+          echo "project id=$id"
+          [ -n "$id" ] || { echo "找不到项目"; exit 1; }
+          curl -sS -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" -H 'content-type: application/json' \
+            "$API/v9/projects/$id" -d '{"cleanUrls":true}' -o /tmp/patch.json -w 'PATCH %{http_code}\n'
+          node -e 'const p=require("/tmp/patch.json");console.log("cleanUrls=",p.cleanUrls,"name=",p.name)'
+          for p in /01-micrograd-backprop /02-makemore-bigram /03-makemore-mlp /04-makemore-backprop /05-wave-net /06-gpt /07-gpt-2 /08-nanochat /about /changelog; do
+            code=$(curl -sS -o /tmp/page.html -m 20 -w '%{http_code}' "https://nn-zero-to-hero-docs.vercel.app$p")
+            title=$(grep -o '<title>[^<]*</title>' /tmp/page.html | head -1)
+            echo "$p -> $code $title"
+          done
