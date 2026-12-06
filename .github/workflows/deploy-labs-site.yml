@@ -1,0 +1,57 @@
+name: 部署高校教师名录到 Vercel
+
+# 站点源码在 lmliheng/cn-university-ai-labs。那个仓库转私有后，免费账号不能用 GitHub Pages，
+# 于是把部署放在这里跑：VERCEL_TOKEN 只存在于本仓库的 secret 里，不出这个仓库。
+# 手动触发：gh workflow run deploy-labs-site.yml -R lmliheng/lmliheng
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-labs-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_PROJECT: cn-university-ai-labs
+    steps:
+      - name: 取部署脚本
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: 取站点源码
+        uses: actions/checkout@v4
+        with:
+          repository: lmliheng/cn-university-ai-labs
+          path: labs
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: labs/package-lock.json
+
+      - name: 构建并跑集成测试
+        working-directory: labs
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm run verify
+
+      - name: 部署到 Vercel 并自检
+        working-directory: labs
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          DIST: dist
+        run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-vercel-labs.mjs"
+
+      - name: 汇总
+        run: |
+          echo "站点：https://${VERCEL_PROJECT}.vercel.app/" >> "$GITHUB_STEP_SUMMARY"
+          echo "源仓库：lmliheng/cn-university-ai-labs（私有）" >> "$GITHUB_STEP_SUMMARY"
