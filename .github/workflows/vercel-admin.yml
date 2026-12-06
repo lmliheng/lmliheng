@@ -1,0 +1,24 @@
+name: Vercel 项目管理（临时）
+
+# 只读先跑一次：列出项目与 id；需要删除时把项目名填进 VERCEL_DELETE 再手动触发。
+on:
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: 要删除的项目名，逗号分隔；留空只列出
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 列出 / 删除
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_DELETE: ${{ inputs.delete }}
+        run: node .github/scripts/vercel-admin.mjs
