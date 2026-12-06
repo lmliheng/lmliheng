@@ -1,0 +1,50 @@
+name: 部署 Zero to Hero 讲义站
+
+# 源码：lmliheng/nn-zero-to-hero-docs（公开）。改完讲义在那边 push，然后在 Actions 手动跑这个。
+# VERCEL_TOKEN 只在本仓库的 secret 里，构建与上传都在这里做。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-nn-docs
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取部署脚本
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: 取站点源码
+        uses: actions/checkout@v4
+        with:
+          repository: lmliheng/nn-zero-to-hero-docs
+          path: site
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: 构建
+        working-directory: site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run docs:build
+
+      - name: 部署到 Vercel 并自检
+        working-directory: site
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT: nn-zero-to-hero-docs
+          DIST: docs/.vitepress/dist
+          EXPECTED_TEXT: 代码讲义
+          VERIFY_PATHS: /,/01-micrograd-backprop,/02-makemore-bigram,/03-makemore-mlp,/04-makemore-batchnorm,/05-makemore-backprop-ninja,/06-makemore-wavenet,/07-build-gpt,/08-gpt-tokenizer,/about,/changelog
+        run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
