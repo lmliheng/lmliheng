@@ -1,7 +1,5 @@
-name: Vercel 项目设置（临时）
+name: Vercel 项目诊断（临时）
 
-# 只做一件事：把 nn-zero-to-hero-docs 的 Clean URLs 打开，让 /01-micrograd-backprop 直达 01-….html。
-# 用完即删。
 on:
   workflow_dispatch:
 
@@ -9,24 +7,32 @@ permissions:
   contents: read
 
 jobs:
-  fix:
+  probe:
     runs-on: ubuntu-latest
     steps:
-      - name: 开 Clean URLs
+      - name: 诊断
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           API=https://api.vercel.com
-          id=$(curl -sS -H "Authorization: Bearer $VERCEL_TOKEN" "$API/v9/projects?limit=100" \
-            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s).projects.find(x=>x.name==="nn-zero-to-hero-docs");console.log(p?p.id:"")})')
-          echo "project id=$id"
-          [ -n "$id" ] || { echo "找不到项目"; exit 1; }
-          curl -sS -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" -H 'content-type: application/json' \
-            "$API/v9/projects/$id" -d '{"cleanUrls":true}' -o /tmp/patch.json -w 'PATCH %{http_code}\n'
-          node -e 'const p=require("/tmp/patch.json");console.log("cleanUrls=",p.cleanUrls,"name=",p.name)'
-          for p in /01-micrograd-backprop /02-makemore-bigram /03-makemore-mlp /04-makemore-backprop /05-wave-net /06-gpt /07-gpt-2 /08-nanochat /about /changelog; do
-            code=$(curl -sS -o /tmp/page.html -m 20 -w '%{http_code}' "https://nn-zero-to-hero-docs.vercel.app$p")
-            title=$(grep -o '<title>[^<]*</title>' /tmp/page.html | head -1)
-            echo "$p -> $code $title"
-          done
+          H="Authorization: Bearer $VERCEL_TOKEN"
+
+          id=$(curl -sS -H "$H" "$API/v9/projects?limit=100" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s).projects.find(x=>x.name==="nn-zero-to-hero-docs");console.log(p.id)})')
+          echo "project=$id"
+
+          echo '--- PATCH 响应体 ---'
+          curl -sS -X PATCH -H "$H" -H 'content-type: application/json' "$API/v9/projects/$id" -d '{"cleanUrls":true}' -w '\nHTTP %{http_code}\n' | head -c 500
+          echo
+
+          echo '--- 项目字段 ---'
+          curl -sS -H "$H" "$API/v9/projects/$id" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s);console.log(Object.keys(p).filter(k=>/url|setting|target|framework/i.test(k)).join(","));console.log("cleanUrls=",p.cleanUrls,"targets=",JSON.stringify(p.targets||{}).slice(0,300))})'
+
+          echo '--- 最新部署 ---'
+          curl -sS -H "$H" "$API/v6/deployments?projectId=$id&limit=3" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);for(const x of d.deployments||[])console.log(x.uid,x.name,x.url,x.readyState,x.target,x.createdAt)})'
+
+          dep=$(curl -sS -H "$H" "$API/v6/deployments?projectId=$id&limit=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{console.log(JSON.parse(s).deployments[0].uid)})')
+          echo "dep=$dep"
+          echo '--- 文件清单 ---'
+          curl -sS -H "$H" "$API/v6/deployments/$dep/files" -w '\nHTTP %{http_code}\n' | head -c 1500
+          echo
