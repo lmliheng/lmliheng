@@ -1,0 +1,57 @@
+name: 部署 ACW
+
+# 源码在私有仓库 lmliheng/acw；VERCEL_TOKEN 只在本仓库的 secret 里。
+# 用只读部署密钥拉取源码，在这里构建并上传。
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [acw-deploy]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-acw
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取部署脚本
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: 取站点源码（私有仓库）
+        uses: actions/checkout@v4
+        with:
+          repository: lmliheng/acw
+          path: site
+          ssh-key: ${{ secrets.ACW_DEPLOY_KEY }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+
+      - name: 安装与构建
+        working-directory: site
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: 发布到 Vercel 并自检
+        working-directory: site
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT: acw
+          DIST: dist
+          EXPECTED_TEXT: Algorithm Change World
+          VERIFY_PATHS: /,/favicon.svg
+        run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
