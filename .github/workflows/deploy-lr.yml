@@ -46,7 +46,7 @@ jobs:
         working-directory: site
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT: cn-university-ai-labs
+          VERCEL_PROJECT: liaht-role
           DIST: dist
           EXPECTED_TEXT: Liaht Role
           VERIFY_PATHS: /,/people.json,/featured.json,/meta.json
