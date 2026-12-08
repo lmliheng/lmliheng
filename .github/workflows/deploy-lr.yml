@@ -1,0 +1,53 @@
+name: 部署 Liaht Role 人才库
+
+# 源码：lmliheng/cn-university-ai-labs（私有，站点名 Liaht Role）。
+# 那边仓库没有 VERCEL_TOKEN，所以改完在那边 push 后，在这里手动跑一次部署；
+# 跨仓库 checkout 用 LABS_CHECKOUT_TOKEN（只读内容的 PAT）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-liaht-role
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取部署脚本
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: 取站点源码
+        uses: actions/checkout@v4
+        with:
+          repository: lmliheng/cn-university-ai-labs
+          token: ${{ secrets.LABS_CHECKOUT_TOKEN }}
+          path: site
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: 构建与校验
+        working-directory: site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm run verify
+
+      - name: 部署到 Vercel 并自检
+        working-directory: site
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT: cn-university-ai-labs
+          DIST: dist
+          EXPECTED_TEXT: Liaht Role
+          VERIFY_PATHS: /,/people.json,/featured.json,/meta.json
+        run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
