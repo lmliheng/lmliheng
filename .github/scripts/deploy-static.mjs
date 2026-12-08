@@ -91,7 +91,8 @@ if (state !== 'READY') throw new Error(`部署未完成，最终状态 ${state}`
 
 const project = await json(`/v9/projects/${NAME}`)
 const aliases = ((project.targets || {}).production || {}).alias || []
-const domain = aliases.map((a) => (typeof a === 'string' ? a : a.domain)).find((d) => d && d.endsWith('.vercel.app'))
+const domains = aliases.map((a) => (typeof a === 'string' ? a : a.domain)).filter(Boolean)
+const domain = domains.find((d) => d === `${NAME}.vercel.app`) || domains.find((d) => d.endsWith('.vercel.app'))
 const base = 'https://' + (domain || `${NAME}.vercel.app`)
 console.log(`生产地址 ${base}/`)
 
