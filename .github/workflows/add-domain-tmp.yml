@@ -1,0 +1,35 @@
+name: 临时：给 liaht-role 项目加默认域名
+
+# 一次性管理动作：项目改名后旧的 *.vercel.app 域名还挂着，这里把 liaht-role.vercel.app 挂上并设为生产域名。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  domain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 添加域名并回读
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -e
+          API=https://api.vercel.com
+          auth="Authorization: Bearer $VERCEL_TOKEN"
+          echo "== 当前域名 =="
+          curl -s -H "$auth" "$API/v9/projects/liaht-role/domains" -o before.json -w "before %{http_code}\n"
+          node -e 'const d=require("./before.json");console.log((d.domains||[]).map(x=>x.name).join("\n")||JSON.stringify(d).slice(0,300))'
+          echo "== 添加 liaht-role.vercel.app =="
+          curl -s -X POST -H "$auth" -H "content-type: application/json" \
+            -d '{"name":"liaht-role.vercel.app","gitBranch":null}' \
+            "$API/v10/projects/liaht-role/domains" -o add.json -w "add %{http_code}\n"
+          head -c 400 add.json; echo
+          echo "== 回读 =="
+          curl -s -H "$auth" "$API/v9/projects/liaht-role/domains" -o after.json -w "after %{http_code}\n"
+          node -e 'const d=require("./after.json");console.log((d.domains||[]).map(x=>`${x.name}${x.verified?" verified":""}`).join("\n"))'
+          echo "== 探测 =="
+          for u in https://liaht-role.vercel.app/ https://cn-university-ai-labs.vercel.app/; do
+            printf "%s -> " "$u"; curl -s -o /dev/null -w "%{http_code}\n" "$u"
+          done
