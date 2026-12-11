@@ -28,6 +28,14 @@ jobs:
           path: site
           token: ${{ secrets.LABS_CHECKOUT_TOKEN }}
 
+      - name: 生成静态产物
+        working-directory: site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          mkdir -p dist
+          cp -r index.html vercel.json assets chapters dist/
+
       - name: 确保 Vercel 项目存在
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -43,7 +51,7 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT: yiri-weijian
-          DIST: .
+          DIST: dist
           EXPECTED_TEXT: 以日为鉴
           VERIFY_PATHS: /,/chapters/00-preface,/chapters/01-timeline,/chapters/14-roadmap,/chapters/16-appendix
         run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
