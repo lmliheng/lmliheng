@@ -1,0 +1,49 @@
+name: 部署《以日为鉴》书站
+
+# 书稿在私有仓库 lmliheng/yiri-weijian（源 Markdown 与构建产物都在里面）。
+# 改完书稿在那边 push，然后在 Actions 手动跑这个。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-book
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取部署脚本
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: 取书稿
+        uses: actions/checkout@v4
+        with:
+          repository: lmliheng/yiri-weijian
+          path: site
+          token: ${{ secrets.LABS_CHECKOUT_TOKEN }}
+
+      - name: 确保 Vercel 项目存在
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://api.vercel.com/v11/projects \
+            -H "Authorization: Bearer $VERCEL_TOKEN" \
+            -H 'content-type: application/json' \
+            -d '{"name":"yiri-weijian","framework":null}')
+          echo "create project -> $code"
+
+      - name: 部署到 Vercel 并自检
+        working-directory: site
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT: yiri-weijian
+          DIST: .
+          EXPECTED_TEXT: 以日为鉴
+          VERIFY_PATHS: /,/chapters/00-preface,/chapters/01-timeline,/chapters/14-roadmap,/chapters/16-appendix
+        run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
