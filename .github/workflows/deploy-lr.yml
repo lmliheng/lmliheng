@@ -1,6 +1,6 @@
-name: 部署 Liaht Role 人才库
+name: 部署 Light Role 人才库
 
-# 源码：lmliheng/cn-university-ai-labs（私有，站点名 Liaht Role）。
+# 源码：lmliheng/cn-university-ai-labs（私有，站点名 Light Role）。
 # 那边仓库没有 VERCEL_TOKEN，所以改完在那边 push 后，在这里手动跑一次部署；
 # 跨仓库 checkout 用 LABS_CHECKOUT_TOKEN（只读内容的 PAT）。
 on:
@@ -48,6 +48,6 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT: liaht-role
           DIST: dist
-          EXPECTED_TEXT: Liaht Role
+          EXPECTED_TEXT: Light Role
           VERIFY_PATHS: /,/people.json,/featured.json,/meta.json
         run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"

@@ -1,0 +1,28 @@
+name: 一次性：给 liaht-role 项目加 light-role.vercel.app 域名
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  add-domain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 加域名
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "== 当前域名 =="
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v9/projects/liaht-role/domains" | head -c 2000
+          echo
+          echo "== 添加 light-role.vercel.app =="
+          code=$(curl -s -o /tmp/resp.json -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
+            -d '{"name":"light-role.vercel.app"}' \
+            "https://api.vercel.com/v10/projects/liaht-role/domains")
+          echo "HTTP $code"
+          cat /tmp/resp.json | head -c 2000
