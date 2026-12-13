@@ -52,4 +52,6 @@ jobs:
           DIST: dist
           EXPECTED_TEXT: 电气工程师入行指南
           VERIFY_PATHS: /
+          # 项目备用域名（*-lihengprojects.vercel.app）带 SSO 保护，自检固定用生产域名
+          VERIFY_BASE: https://electrical-engineer-guide.vercel.app
         run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"

@@ -20,6 +20,8 @@ const NAME = process.env.VERCEL_PROJECT || 'cn-university-ai-labs'
 const DIST = path.resolve(process.env.DIST || 'dist')
 const EXPECTED = process.env.EXPECTED_TEXT || ''
 const VERIFY_PATHS = (process.env.VERIFY_PATHS || '/').split(',').map((s) => s.trim()).filter(Boolean)
+// 可选：显式指定自检域名（生产域名可靠时用它，避免取到受保护的项目备用域名）
+const VERIFY_BASE = (process.env.VERIFY_BASE || '').replace(/\/+$/, '')
 
 if (!TOKEN) {
   console.log('没有 VERCEL_TOKEN，跳过部署')
@@ -93,7 +95,7 @@ const project = await json(`/v9/projects/${NAME}`)
 const aliases = ((project.targets || {}).production || {}).alias || []
 const domains = aliases.map((a) => (typeof a === 'string' ? a : a.domain)).filter(Boolean)
 const domain = domains.find((d) => d === `${NAME}.vercel.app`) || domains.find((d) => d.endsWith('.vercel.app'))
-const base = 'https://' + (domain || `${NAME}.vercel.app`)
+const base = VERIFY_BASE || 'https://' + (domain || `${NAME}.vercel.app`)
 console.log(`生产地址 ${base}/`)
 
 let ok = true
