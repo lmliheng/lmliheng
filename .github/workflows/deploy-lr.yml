@@ -42,12 +42,32 @@ jobs:
           npm run build
           npm run verify
 
-      - name: 部署到 Vercel 并自检
+      # 用 Vercel CLI 的 --archive=tgz：整个 dist 打成一个包上传，
+      # 绕开 Deployments API「api-upload-free」5000 文件/天 的配额。
+      - name: 部署到 Vercel（CLI + tgz 单包上传）
         working-directory: site
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT: liaht-role
-          DIST: dist
-          EXPECTED_TEXT: Light Role
-          VERIFY_PATHS: /,/people.json,/featured.json,/meta.json
-        run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
+        run: |
+          npx --yes vercel@69.1.0 deploy dist \
+            --prod --archive=tgz --yes --project liaht-role --token "$VERCEL_TOKEN"
+
+      - name: 自检线上已切到新版本
+        working-directory: site
+        run: |
+          base="https://light-role.vercel.app"
+          for i in $(seq 1 40); do
+            cat=$(curl -fsS "$base/meta.json" 2>/dev/null || true)
+            if echo "$cat" | python3 -c "import json,sys; a=json.load(sys.stdin); b=json.load(open('dist/meta.json')); assert a['counts']==b['counts'] and a['updated_at']==b['updated_at']"; then
+              for p in / /people.json /featured.json /meta.json; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' "$base$p")
+                [ "$code" = "200" ] || { echo "$p -> $code"; exit 1; }
+              done
+              curl -fsS "$base/" | grep -q "Light Role" || { echo "首页缺 Light Role"; exit 1; }
+              echo "线上自检通过"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "线上自检失败：meta.json 还没切到新版本"
+          exit 1
