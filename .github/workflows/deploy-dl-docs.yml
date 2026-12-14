@@ -1,6 +1,6 @@
-name: 部署 API 中文手册
+name: 部署 DL 手册
 
-# 源码：lmliheng/api-docs-zh（私有）。改完在那边 push，然后在 Actions 手动跑这个。
+# 源码：lmliheng/dl-docs-zh（私有）。改完在那边 push，然后在 Actions 手动跑这个。
 # VERCEL_TOKEN 只在本仓库的 secret 里，构建与上传都在这里做。
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-api-docs
+  group: deploy-dl-docs
   cancel-in-progress: false
 
 jobs:
@@ -24,7 +24,7 @@ jobs:
       - name: 取站点源码
         uses: actions/checkout@v4
         with:
-          repository: lmliheng/api-docs-zh
+          repository: lmliheng/dl-docs-zh
           path: site
           token: ${{ secrets.LABS_CHECKOUT_TOKEN }}
 
@@ -45,17 +45,17 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://api.vercel.com/v11/projects \
             -H "Authorization: Bearer $VERCEL_TOKEN" \
             -H 'content-type: application/json' \
-            -d '{"name":"api-docs-zh","framework":null}')
+            -d '{"name":"dl-docs-zh","framework":null}')
           echo "create project -> $code"
 
       - name: 部署到 Vercel 并自检
         working-directory: site
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT: api-docs-zh
+          VERCEL_PROJECT: dl-docs-zh
           DIST: site
-          EXPECTED_TEXT: API 中文手册
+          EXPECTED_TEXT: DL 手册
           VERIFY_PATHS: /,/pytorch/01-torch/,/pytorch/04-torch-nn/,/transformers/01-trainer/,/llamafactory/01-module/
           # 项目备用域名（*-lihengprojects.vercel.app）带 SSO 保护，自检固定用生产域名
-          VERIFY_BASE: https://api-docs-zh.vercel.app
+          VERIFY_BASE: https://dl-docs-zh.vercel.app
         run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
