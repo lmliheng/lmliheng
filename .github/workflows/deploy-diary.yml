@@ -1,0 +1,57 @@
+name: 部署「我与AI」日记
+
+# 站点源码在私有仓库 lmliheng/human-ai-diary（纯静态站点，无构建步骤）。
+# 改完源码在那边 push，然后在 Actions 手动跑这个。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-diary
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取部署脚本
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: 取站点源码
+        uses: actions/checkout@v4
+        with:
+          repository: lmliheng/human-ai-diary
+          path: site
+          token: ${{ secrets.LABS_CHECKOUT_TOKEN }}
+
+      - name: 生成静态产物
+        working-directory: site
+        run: |
+          rm -rf dist
+          mkdir -p dist
+          cp -r index.html human-vs-llm.html future.html styles.css app.js assets vercel.json dist/
+
+      - name: 确保 Vercel 项目存在
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://api.vercel.com/v11/projects \
+            -H "Authorization: Bearer $VERCEL_TOKEN" \
+            -H 'content-type: application/json' \
+            -d '{"name":"human-ai-diary","framework":null}')
+          echo "create project -> $code"
+
+      - name: 部署到 Vercel 并自检
+        working-directory: site
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT: human-ai-diary
+          DIST: dist
+          EXPECTED_TEXT: 我与AI
+          VERIFY_PATHS: /,/human-vs-llm,/future
+          VERIFY_BASE: https://human-ai-diary.vercel.app
+        run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
