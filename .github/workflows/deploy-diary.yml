@@ -33,7 +33,7 @@ jobs:
         run: |
           rm -rf dist
           mkdir -p dist
-          cp -r index.html human-vs-llm.html future.html styles.css app.js assets vercel.json dist/
+          cp -r index.html human-vs-llm.html future.html ai-history.html styles.css app.js assets vercel.json dist/
 
       - name: 确保 Vercel 项目存在
         env:
@@ -52,6 +52,6 @@ jobs:
           VERCEL_PROJECT: human-ai-diary
           DIST: dist
           EXPECTED_TEXT: 我与AI
-          VERIFY_PATHS: /,/human-vs-llm,/future
+          VERIFY_PATHS: /,/human-vs-llm,/future,/ai-history
           VERIFY_BASE: https://human-ai-diary.vercel.app
         run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
