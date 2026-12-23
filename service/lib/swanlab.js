@@ -15,7 +15,9 @@ const dns = require('dns');
 
 const BASE = 'https://swanlab.cn';
 const TTL = 5 * 60 * 1000;
-const BUDGET_MS = 9000;
+// 只被刷新脚本（GitHub Actions / 手动）调用，接口本身读预生成快照，所以预算可以放宽：
+// GitHub runner 到 swanlab.cn 实测单次要 5–6 秒（大响应更久），9 秒预算会被 5 秒单次超时卡死。
+const BUDGET_MS = 45000;
 const cache = new Map();
 const dnsCache = new Map();
 const FALLBACK = ['#528d59', '#587ad2', '#c24d46', '#9cbe5d', '#b07aa1', '#d08c3a'];
@@ -118,8 +120,9 @@ async function getJson(url, init, deadline) {
     const left = deadline - Date.now();
     if (left <= 300) break;
     const ip = ips.length ? ips[attempt % ips.length] : '';
+    // 每次重试换一个 IP；只有 1 个解析结果时还是它
     try {
-      const res = await requestOnce(ip, u, method, payload, Math.min(5000, left));
+      const res = await requestOnce(ip, u, method, payload, Math.min(20000, left));
       if (res.status >= 200 && res.status < 300) {
         try {
           return JSON.parse(res.text);
