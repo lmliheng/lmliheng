@@ -32,6 +32,9 @@ const cases = [
   ['api/contrib.js', 'contrib-light.svg', { user: 'lmliheng', theme: 'light' }],
   ['api/contrib.js', 'contrib-dark.svg', { user: 'lmliheng', theme: 'dark' }],
   ['api/contrib.js', 'contrib-auto.svg', { user: 'lmliheng' }],
+  ['api/swanloss.js', 'swanloss-light.svg', { user: 'lmliheng', project: 'Adelie', metric: 'loss', theme: 'light' }],
+  ['api/swanloss.js', 'swanloss-dark.svg', { user: 'lmliheng', project: 'Adelie', metric: 'loss', theme: 'dark' }],
+  ['api/swanloss.js', 'swanloss-auto.svg', { user: 'lmliheng', project: 'Adelie', metric: 'loss' }],
 ];
 
 (async () => {

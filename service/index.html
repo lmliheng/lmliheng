@@ -38,11 +38,15 @@
   <h2>贡献图</h2>
   <img src="/api/contrib" alt="3D 贡献图">
 
+  <h2>实验 loss 曲线</h2>
+  <img src="/api/swanloss?user=lmliheng&amp;project=Adelie&amp;metric=loss" alt="Adelie loss">
+
   <h2>用法</h2>
   <ul>
     <li><code>/api/activity?user=lmliheng</code> — 最近活跃的仓库、最新提交与相对时间</li>
     <li><code>/api/contrib?user=lmliheng</code> — 过去一年 3D 等距贡献图</li>
-    <li>两个接口都支持 <code>&amp;theme=light</code> / <code>&amp;theme=dark</code>，默认跟随系统</li>
+    <li><code>/api/swanloss?user=lmliheng&amp;project=Adelie&amp;metric=loss</code> — SwanLab 公开项目的 loss 曲线</li>
+    <li>所有接口都支持 <code>&amp;theme=light</code> / <code>&amp;theme=dark</code>，默认跟随系统；曲线默认跟随 <code>metric</code> 参数，可换任意标量</li>
   </ul>
 
   <footer>

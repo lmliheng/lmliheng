@@ -38,7 +38,7 @@ jobs:
       - name: 校验线上接口
         run: |
           set -euo pipefail
-          for path in "/api/activity?user=lmliheng" "/api/contrib?user=lmliheng"; do
+          for path in "/api/activity?user=lmliheng" "/api/contrib?user=lmliheng" "/api/swanloss?user=lmliheng&project=Adelie&metric=loss"; do
             out="/tmp/card.svg"
             code=$(curl -sS -o "$out" -w '%{http_code}' --retry 5 --retry-delay 4 --retry-all-errors "$BASE_URL$path")
             type=$(curl -sSI --retry 3 --retry-all-errors "$BASE_URL$path" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print $2}')
@@ -48,4 +48,4 @@ jobs:
             if grep -q '暂时取不到' "$out"; then echo "接口回了错误卡片"; cat "$out"; exit 1; fi
           done
           curl -sSf --retry 3 --retry-all-errors -o /dev/null "$BASE_URL/"
-          echo "页面与两个接口都正常"
+          echo "页面与三个接口都正常"

@@ -1,0 +1,236 @@
+/**
+ * 从 SwanLab 的公共接口取一个公开项目里某个标量的全部实验曲线（默认 loss）。
+ * 两步请求：公开视图里的实验列表 → 标量表数据（首次/异常时才查项目元信息）。
+ * 进程内缓存 5 分钟（配合 CDN 的 s-maxage）。
+ *
+ * 实现上的几个坑（2026-12-23 实测）：
+ *   · Node fetch / 单 IP 的 https 打 swanlab.cn 会间歇 522 或卡 5–8 秒；swanlab.cn 有
+ *     两个 A 记录（43.169.13.135 / 43.169.14.135），后一个经常慢半拍，这里每次重试换一个 IP。
+ *   · 标量响应 220KB，服务端支持 gzip，带上 Accept-Encoding 后只有 57KB，快一倍多。
+ */
+
+const https = require('https');
+const zlib = require('zlib');
+const dns = require('dns');
+
+const BASE = 'https://swanlab.cn';
+const TTL = 5 * 60 * 1000;
+const BUDGET_MS = 9000;
+const cache = new Map();
+const dnsCache = new Map();
+const FALLBACK = ['#528d59', '#587ad2', '#c24d46', '#9cbe5d', '#b07aa1', '#d08c3a'];
+
+// 常用项目的元信息提示：省掉一次最慢的 /api/project 请求；失效（404）时会自动回查
+const HINTS = {
+  'lmliheng/adelie': { projectId: '54swgnjyyppr1gyo8zmlz', view: '1zoc72' },
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function resolveIps(hostname) {
+  const hit = dnsCache.get(hostname);
+  if (hit && Date.now() - hit.at < TTL) return hit.ips;
+  try {
+    const all = await dns.promises.lookup(hostname, { all: true, family: 4 });
+    const ips = [...new Set(all.map((a) => a.address))];
+    if (ips.length) dnsCache.set(hostname, { at: Date.now(), ips });
+    return ips;
+  } catch {
+    return [];
+  }
+}
+
+function requestOnce(ip, u, method, payload, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const headers = {
+      Accept: 'application/json',
+      'Accept-Encoding': 'gzip, deflate',
+      'User-Agent': 'lmliheng-profile-service',
+      Origin: BASE,
+      Referer: BASE + '/',
+    };
+    if (payload) {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = payload.length;
+    }
+    const opts = {
+      protocol: u.protocol,
+      hostname: ip || u.hostname,
+      port: u.port || 443,
+      path: u.pathname + u.search,
+      method: method || 'GET',
+      headers,
+    };
+    if (ip) {
+      opts.servername = u.hostname;
+      opts.headers = { ...headers, Host: u.hostname };
+    }
+    let settled = false;
+    const done = (fn, v) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(v);
+    };
+    const req = https.request(opts, (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on('data', (d) => {
+        size += d.length;
+        if (size > 4 * 1024 * 1024) {
+          req.destroy();
+          done(reject, new Error('SwanLab 响应过大'));
+          return;
+        }
+        chunks.push(d);
+      });
+      res.on('end', () => {
+        let raw = Buffer.concat(chunks);
+        try {
+          const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+          if (enc === 'gzip') raw = zlib.gunzipSync(raw);
+          else if (enc === 'deflate') raw = zlib.inflateSync(raw);
+          else if (enc === 'br') raw = zlib.brotliDecompressSync(raw);
+          done(resolve, { status: res.statusCode || 0, text: raw.toString('utf8') });
+        } catch (e) {
+          done(reject, new Error('SwanLab 响应解压失败：' + e.message));
+        }
+      });
+      res.on('error', (e) => done(reject, e));
+    });
+    const timer = setTimeout(() => {
+      req.destroy();
+      done(reject, new Error('SwanLab 请求超时'));
+    }, Math.max(500, timeoutMs));
+    req.on('error', (e) => done(reject, e));
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+async function getJson(url, init, deadline) {
+  const u = new URL(url);
+  const method = (init && init.method) || 'GET';
+  const payload = init && init.body != null ? Buffer.from(init.body) : null;
+  const ips = await resolveIps(u.hostname);
+  let lastErr;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const left = deadline - Date.now();
+    if (left <= 300) break;
+    const ip = ips.length ? ips[attempt % ips.length] : '';
+    try {
+      const res = await requestOnce(ip, u, method, payload, Math.min(5000, left));
+      if (res.status >= 200 && res.status < 300) {
+        try {
+          return JSON.parse(res.text);
+        } catch {
+          throw new Error('SwanLab 返回了无法解析的响应');
+        }
+      }
+      lastErr = new Error('SwanLab ' + res.status + (res.text ? ': ' + res.text.slice(0, 120) : ''));
+      // 4xx 重试也没用，直接抛
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) throw lastErr;
+    } catch (e) {
+      lastErr = e;
+      if (/^SwanLab 4\d\d/.test(String(e && e.message))) throw e;
+    }
+    await sleep(200);
+  }
+  throw lastErr || new Error('SwanLab 请求超时');
+}
+
+const cleanMetrics = (list) =>
+  (Array.isArray(list) ? list : [])
+    .map((p) => ({ index: Number(p && p.index), value: Number(p && p.data) }))
+    .filter((p) => Number.isFinite(p.index) && Number.isFinite(p.value))
+    .sort((a, b) => a.index - b.index);
+
+async function fetchExperiments(user, project, meta, deadline) {
+  const view = Array.isArray(meta.viewIndex) && meta.viewIndex[0];
+  if (!view) throw new Error('项目没有公开视图：' + user + '/' + project);
+  const raw = await getJson(
+    `${BASE}/api/views/${encodeURIComponent(user)}/${encodeURIComponent(project)}/${encodeURIComponent(view)}/experiments`,
+    { method: 'POST', body: JSON.stringify({ filters: [], sorts: [] }) },
+    deadline
+  );
+  const list = (Array.isArray(raw) ? raw : []).filter((e) => e && e.cuid).slice(0, 12);
+  if (!list.length) throw new Error('项目里还没有实验：' + user + '/' + project);
+  return list;
+}
+
+async function fetchCurves(user, project, metric) {
+  const deadline = Date.now() + BUDGET_MS;
+  const hint = HINTS[`${user}/${project}`.toLowerCase()];
+  let meta = hint
+    ? { cuid: hint.projectId, viewIndex: [hint.view], path: user + '/' + project, name: project, hinted: true }
+    : await getJson(`${BASE}/api/project/${encodeURIComponent(user)}/${encodeURIComponent(project)}`, null, deadline);
+  if (!meta || !meta.cuid) throw new Error('项目不存在或未公开：' + user + '/' + project);
+
+  let list;
+  try {
+    list = await fetchExperiments(user, project, meta, deadline);
+  } catch (e) {
+    if (!meta.hinted) throw e;
+    // 提示的 projectId / view 过期了：回查项目元信息再试一次
+    const fresh = await getJson(
+      `${BASE}/api/project/${encodeURIComponent(user)}/${encodeURIComponent(project)}`,
+      null,
+      deadline
+    );
+    if (!fresh || !fresh.cuid) throw new Error('项目不存在或未公开：' + user + '/' + project);
+    meta = fresh;
+    list = await fetchExperiments(user, project, meta, deadline);
+  }
+
+  const rows = await getJson(
+    `${BASE}/api/house/metrics/scalar`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        projectId: meta.cuid,
+        columns: list.map((e) => ({
+          experimentId: e.cuid,
+          key: metric,
+          rootProId: meta.cuid,
+          rootExpId: e.cuid,
+        })),
+        range: [0, 0],
+        xType: 'step',
+      }),
+    },
+    deadline
+  );
+  const byExp = new Map((Array.isArray(rows) ? rows : []).map((r) => [r && r.experimentId, r && r.metrics]));
+  const experiments = list
+    .map((e, i) => ({
+      id: e.cuid,
+      name: e.name || e.slug || String(e.cuid).slice(0, 6),
+      state: e.state || '',
+      color: (Array.isArray(e.colors) && e.colors[0]) || FALLBACK[i % FALLBACK.length],
+      createdAt: e.createdAt || null,
+      metrics: cleanMetrics(byExp.get(e.cuid)),
+    }))
+    .filter((e) => e.metrics.length)
+    .sort((a, b) => a.metrics[0].index - b.metrics[0].index);
+  if (!experiments.length) throw new Error(`实验里还没有 ${metric} 数据`);
+  return {
+    user,
+    project,
+    path: meta.path || user + '/' + project,
+    projectName: meta.name || project,
+    metric,
+    fetchedAt: Date.now(),
+    experiments,
+  };
+}
+
+async function curves(user, project, metric) {
+  const key = `${user}/${project}/${metric}`.toLowerCase();
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.data;
+  const data = await fetchCurves(user, project, metric);
+  cache.set(key, { at: Date.now(), data });
+  return data;
+}
+
+module.exports = { curves, TTL };
