@@ -9,7 +9,12 @@
 
 </details>
 
+<details>
+<summary>最近在做什么（点击展开）</summary>
+
 ![最近在做什么](https://profile-cards-hazel-gamma.vercel.app/api/activity?user=lmliheng)
+
+</details>
 
 ![贡献图](https://profile-cards-hazel-gamma.vercel.app/api/contrib?user=lmliheng)
 
