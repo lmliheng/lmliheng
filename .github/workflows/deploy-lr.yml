@@ -1,6 +1,6 @@
 name: 部署 Light Role 人才库
 
-# 源码：lmliheng/cn-university-ai-labs（私有，站点名 Light Role）。
+# 源码：lmliheng/light-role（私有，站点名 Light Role）。
 # 那边仓库没有 VERCEL_TOKEN，所以改完在那边 push 后，在这里手动跑一次部署；
 # 跨仓库 checkout 用 LABS_CHECKOUT_TOKEN（只读内容的 PAT）。
 on:
@@ -25,7 +25,7 @@ jobs:
       - name: 取站点源码
         uses: actions/checkout@v4
         with:
-          repository: lmliheng/cn-university-ai-labs
+          repository: lmliheng/light-role
           token: ${{ secrets.LABS_CHECKOUT_TOKEN }}
           path: site
 
