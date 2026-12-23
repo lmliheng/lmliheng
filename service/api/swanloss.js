@@ -1,9 +1,5 @@
-/** /api/swanloss —— SwanLab 公开项目的标量曲线卡片（SVG，实时），默认 lmliheng/Adelie 的 loss */
-const { curves } = require('../lib/swanlab');
-const { lossSvg } = require('../lib/swanloss');
-
+/** /api/swanloss —— SwanLab 公开项目的损失曲线卡片（SVG）。数据由 refresh-swanloss 工作流预生成，请求时只读快照，毫秒级返回 */
 const THEMES = new Set(['light', 'dark', 'auto']);
-const SAFE = /^[A-Za-z0-9._-]{1,64}$/;
 const BOX = (msg) =>
   '<svg xmlns="http://www.w3.org/2000/svg" width="860" height="80"><rect x="0.5" y="0.5" width="859" height="79" rx="10" ' +
   'fill="#ffffff" stroke="#d0d7de"/><text x="20" y="44" font-family="sans-serif" font-size="12" fill="#8b949e">' +
@@ -13,14 +9,18 @@ const BOX = (msg) =>
 module.exports = async (req, res) => {
   const q = req.query || {};
   const theme = THEMES.has(String(q.theme)) ? String(q.theme) : 'auto';
-  const user = SAFE.test(String(q.user || '')) ? String(q.user) : 'lmliheng';
-  const project = SAFE.test(String(q.project || '')) ? String(q.project) : 'Adelie';
-  const metric = SAFE.test(String(q.metric || '')) ? String(q.metric) : 'loss';
+  const user = String(q.user || 'lmliheng');
+  const project = String(q.project || 'Adelie');
+  const metric = String(q.metric || 'loss');
 
   res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
   try {
-    const data = await curves(user, project, metric);
-    const svg = lossSvg(data, theme);
+    if (user !== 'lmliheng' || project !== 'Adelie' || metric !== 'loss') {
+      throw new Error('目前只预生成了 lmliheng/Adelie 的 loss 曲线');
+    }
+    const snap = require('../data/swanloss');
+    const svg = snap[theme] || snap.auto;
+    if (!svg) throw new Error('快照里没有这张图');
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=86400');
     res.status(200).end(svg);
   } catch (e) {

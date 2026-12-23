@@ -30,6 +30,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: 刷新 SwanLab 曲线快照（失败就沿用仓库里的旧快照）
+        run: node service/scripts/refresh-swanloss.js || true
+
       - name: 部署到 Vercel
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

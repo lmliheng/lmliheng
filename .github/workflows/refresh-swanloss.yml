@@ -1,0 +1,67 @@
+name: 刷新 SwanLab loss 曲线快照
+
+# 每 30 分钟从 SwanLab 取一次 lmliheng/Adelie 的 loss，预渲染 SVG 写进 service/data/，
+# 线上接口只读快照（毫秒级，避免 GitHub Camo 等不及实时拉 SwanLab 而出现破图）。
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-swanloss
+  cancel-in-progress: false
+
+env:
+  VERCEL_PROJECT: profile-cards
+  BASE_URL: https://profile-cards-hazel-gamma.vercel.app
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: 生成曲线快照
+        run: node service/scripts/refresh-swanloss.js
+
+      - name: 检查与线上是否一致
+        id: diff
+        run: |
+          set -euo pipefail
+          if [ -f service/data/swanloss.js ] && curl -fsS --retry 3 --retry-delay 2 --retry-all-errors \
+              -o /tmp/live.svg "$BASE_URL/api/swanloss?theme=auto"; then
+            node - <<'EOF'
+          const fs = require('fs');
+          const live = fs.readFileSync('/tmp/live.svg', 'utf8');
+          const local = require('./service/data/swanloss.js');
+          if (live === local.auto) { console.log('线上已是最新，跳过部署'); fs.writeFileSync(process.env.GITHUB_OUTPUT || '/dev/null', 'changed=false\n', {flag:'a'}); process.exit(0); }
+          console.log('线上与最新快照不同，需要重新部署');
+          fs.writeFileSync(process.env.GITHUB_OUTPUT || '/dev/null', 'changed=true\n', {flag:'a'});
+          EOF
+          else
+            echo "线上目前取不到，直接部署"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 部署到 Vercel
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: node service/scripts/deploy.js
+
+      - name: 校验线上接口
+        run: |
+          set -euo pipefail
+          out="/tmp/card.svg"
+          code=$(curl -sS -o "$out" -w '%{http_code}' --retry 5 --retry-delay 4 --retry-all-errors "$BASE_URL/api/swanloss?user=lmliheng&project=Adelie&metric=loss")
+          echo "/api/swanloss -> HTTP $code · $(wc -c < "$out") bytes"
+          if [ "$code" != "200" ]; then echo "接口不是 200"; exit 1; fi
+          if ! grep -q '<svg' "$out"; then echo "返回的不是 SVG"; exit 1; fi
+          if grep -q '暂时取不到' "$out"; then echo "接口回了错误卡片"; cat "$out"; exit 1; fi
