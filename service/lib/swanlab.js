@@ -161,6 +161,39 @@ async function fetchExperiments(user, project, meta, deadline) {
   return list;
 }
 
+async function getText(url) {
+  const u = new URL(url);
+  const ips = await resolveIps(u.hostname);
+  let lastErr;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const res = await requestOnce(ips.length ? ips[attempt % ips.length] : '', u, 'GET', null, 20000);
+      if (res.status >= 200 && res.status < 300) return res.text;
+      lastErr = new Error('SwanLab ' + res.status);
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) throw lastErr;
+    } catch (e) {
+      lastErr = e;
+      if (/^SwanLab 4\d\d/.test(String(e && e.message))) throw e;
+    }
+    await sleep(200);
+  }
+  throw lastErr || new Error('SwanLab 页面取不到');
+}
+
+// 用户主页上的公开项目列表（新开一个项目后不用改代码，跟着主页一起被发现）
+async function listProjects(user) {
+  const html = await getText(`${BASE}/@${encodeURIComponent(user)}`);
+  const found = new Map();
+  const re = new RegExp(`/@${user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/([A-Za-z0-9_-]+)`, 'gi');
+  let m;
+  while ((m = re.exec(html))) {
+    const slug = m[1];
+    if (slug && slug.toLowerCase() !== 'settings' && !found.has(slug.toLowerCase())) found.set(slug.toLowerCase(), slug);
+  }
+  if (!found.size) throw new Error('SwanLab 主页上没有找到公开项目：' + user);
+  return [...found.values()];
+}
+
 async function fetchCurves(user, project, metric) {
   const deadline = Date.now() + BUDGET_MS;
   const hint = HINTS[`${user}/${project}`.toLowerCase()];
@@ -168,6 +201,17 @@ async function fetchCurves(user, project, metric) {
     ? { cuid: hint.projectId, viewIndex: [hint.view], path: user + '/' + project, name: project, hinted: true }
     : await getJson(`${BASE}/api/project/${encodeURIComponent(user)}/${encodeURIComponent(project)}`, null, deadline);
   if (!meta || !meta.cuid) throw new Error('项目不存在或未公开：' + user + '/' + project);
+  // HINTS 只省掉项目元信息的请求；简介要跟着 SwanLab 自动走，单独补一次（失败不影响曲线）
+  if (meta.hinted && meta.description === undefined) {
+    try {
+      const full = await getJson(
+        `${BASE}/api/project/${encodeURIComponent(user)}/${encodeURIComponent(project)}`,
+        null,
+        deadline
+      );
+      if (full && full.cuid) meta = { ...meta, description: full.description || '' };
+    } catch { meta.description = ''; }
+  }
 
   let list;
   try {
@@ -208,6 +252,7 @@ async function fetchCurves(user, project, metric) {
     .map((e, i) => ({
       id: e.cuid,
       name: e.name || e.slug || String(e.cuid).slice(0, 6),
+      description: e.description || '',
       state: e.state || '',
       color: (Array.isArray(e.colors) && e.colors[0]) || FALLBACK[i % FALLBACK.length],
       createdAt: e.createdAt || null,
@@ -221,6 +266,7 @@ async function fetchCurves(user, project, metric) {
     project,
     path: meta.path || user + '/' + project,
     projectName: meta.name || project,
+    description: meta.description || '',
     metric,
     fetchedAt: Date.now(),
     experiments,
@@ -236,4 +282,4 @@ async function curves(user, project, metric) {
   return data;
 }
 
-module.exports = { curves, TTL };
+module.exports = { curves, listProjects, TTL };

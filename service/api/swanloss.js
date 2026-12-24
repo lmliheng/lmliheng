@@ -15,11 +15,13 @@ module.exports = async (req, res) => {
 
   res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
   try {
-    if (user !== 'lmliheng' || project !== 'Adelie' || metric !== 'loss') {
-      throw new Error('目前只预生成了 lmliheng/Adelie 的 loss 曲线');
-    }
     const snap = require('../data/swanloss');
-    const svg = snap[theme] || snap.auto;
+    const key = `${user}/${project}/${metric}`.toLowerCase();
+    let entry = snap.projects && snap.projects[key];
+    // 兼容旧快照：顶层直接是 lmliheng/Adelie 的 auto/light/dark
+    if (!entry && key === 'lmliheng/adelie/loss' && snap.auto) entry = snap;
+    if (!entry) throw new Error('这个项目还没有预生成曲线：' + user + '/' + project);
+    const svg = entry[theme] || entry.auto;
     if (!svg) throw new Error('快照里没有这张图');
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=86400');
     res.status(200).end(svg);

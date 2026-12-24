@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: refresh-swanloss
@@ -28,8 +28,19 @@ jobs:
         with:
           node-version: 24
 
-      - name: 生成曲线快照
+      - name: 生成曲线快照并同步 readme
         run: node service/scripts/refresh-swanloss.js
+
+      - name: 提交 readme（实验名 / 简介 / 曲线自动同步）
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- readme.md; then echo "readme 无变化"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add readme.md
+          git commit -m "chore(profile): 自动同步 SwanLab 实验名、简介与曲线图"
+          git pull --rebase --autostash origin main || true
+          git push
 
       - name: 检查与线上是否一致
         id: diff
@@ -40,8 +51,10 @@ jobs:
             node - <<'EOF'
           const fs = require('fs');
           const live = fs.readFileSync('/tmp/live.svg', 'utf8');
-          const local = require('./service/data/swanloss.js');
-          if (live === local.auto) { console.log('线上已是最新，跳过部署'); fs.writeFileSync(process.env.GITHUB_OUTPUT || '/dev/null', 'changed=false\n', {flag:'a'}); process.exit(0); }
+          const snap = require('./service/data/swanloss.js');
+          const entry = (snap.projects && snap.projects['lmliheng/adelie/loss']) || snap;
+          const localAuto = entry.auto || '';
+          if (localAuto && live === localAuto) { console.log('线上已是最新，跳过部署'); fs.writeFileSync(process.env.GITHUB_OUTPUT || '/dev/null', 'changed=false\n', {flag:'a'}); process.exit(0); }
           console.log('线上与最新快照不同，需要重新部署');
           fs.writeFileSync(process.env.GITHUB_OUTPUT || '/dev/null', 'changed=true\n', {flag:'a'});
           EOF
