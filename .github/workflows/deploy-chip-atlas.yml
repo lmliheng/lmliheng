@@ -39,11 +39,11 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://api.vercel.com/v11/projects \
+          out=$(curl -s -w '\n%{http_code}' -X POST https://api.vercel.com/v11/projects \
             -H "Authorization: Bearer $VERCEL_TOKEN" \
             -H 'content-type: application/json' \
             -d '{"name":"chip-atlas","framework":null}')
-          echo "create project -> $code"
+          echo "create project -> $out" | head -c 600; echo
 
       - name: 部署到 Vercel 并自检
         working-directory: site
