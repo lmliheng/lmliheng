@@ -1,0 +1,58 @@
+name: 部署 ChipAtlas 芯片图谱
+
+# 站点源码在私有仓库 lmliheng/chip-atlas（React + Vite 静态站点）。
+# 改完源码在那边 push，然后在 Actions 手动跑这个。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-chip-atlas
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取部署脚本
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: 取站点源码
+        uses: actions/checkout@v4
+        with:
+          repository: lmliheng/chip-atlas
+          path: site
+          token: ${{ secrets.LABS_CHECKOUT_TOKEN }}
+
+      - name: 安装依赖并构建
+        working-directory: site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          du -sh dist
+
+      - name: 确保 Vercel 项目存在
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://api.vercel.com/v11/projects \
+            -H "Authorization: Bearer $VERCEL_TOKEN" \
+            -H 'content-type: application/json' \
+            -d '{"name":"chip-atlas","framework":null}')
+          echo "create project -> $code"
+
+      - name: 部署到 Vercel 并自检
+        working-directory: site
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT: chip-atlas
+          DIST: dist
+          EXPECTED_TEXT: ChipAtlas
+          VERIFY_PATHS: /,/topic/lithography,/topic/memory,/topic/optical,/topic/storage,/topic/compute,/lines,/media,/credits,/media/compute/h100-007.webp,/media/lithography/euv.mp4
+          # 项目备用域名（*-lihengprojects.vercel.app）带 SSO 保护，自检固定用生产域名
+          VERIFY_BASE: https://chip-atlas.vercel.app
+        run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
