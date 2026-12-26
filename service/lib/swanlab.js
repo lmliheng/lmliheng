@@ -200,6 +200,33 @@ async function listProjects(user) {
   return [...found.values()];
 }
 
+// 不同项目给 loss 起的名字不一样（Adelie 用 loss，Adelie2 用 train/loss 等）：
+// 从项目的标量键列表里挑出最贴近请求指标的那个；查不到就按原指标名请求。
+async function resolveMetricKey(user, project, metric, deadline) {
+  try {
+    const list = await getJson(
+      `${BASE}/api/projects/${encodeURIComponent(user)}/${encodeURIComponent(project)}/series?type=FLOAT&size=455&order=asc`,
+      null,
+      deadline
+    );
+    const keys = (Array.isArray(list) ? list : []).map((s) => (s && s.key ? String(s.key) : '')).filter(Boolean);
+    if (!keys.length) return metric;
+    const want = metric.toLowerCase();
+    const exact = keys.find((k) => k.toLowerCase() === want);
+    if (exact) return exact;
+    const underTrain = keys.find((k) => k.toLowerCase() === `train/${want}`);
+    if (underTrain) return underTrain;
+    const leaf = (k) => k.split('/').pop().toLowerCase();
+    const sameLeaf = keys
+      .filter((k) => leaf(k) === want && !/^(val|test)/i.test(k))
+      .sort((a, b) => a.length - b.length);
+    if (sameLeaf.length) return sameLeaf[0];
+    const tail = keys.find((k) => k.toLowerCase().endsWith(`/${want}`));
+    if (tail) return tail;
+  } catch { /* 查不到键列表就按原指标名请求 */ }
+  return metric;
+}
+
 async function fetchCurves(user, project, metric) {
   const deadline = Date.now() + BUDGET_MS;
   const hint = HINTS[`${user}/${project}`.toLowerCase()];
@@ -235,6 +262,7 @@ async function fetchCurves(user, project, metric) {
     list = await fetchExperiments(user, project, meta, deadline);
   }
 
+  const metricKey = await resolveMetricKey(user, project, metric, deadline);
   const rows = await getJson(
     `${BASE}/api/house/metrics/scalar`,
     {
@@ -243,7 +271,7 @@ async function fetchCurves(user, project, metric) {
         projectId: meta.cuid,
         columns: list.map((e) => ({
           experimentId: e.cuid,
-          key: metric,
+          key: metricKey,
           rootProId: meta.cuid,
           rootExpId: e.cuid,
         })),
