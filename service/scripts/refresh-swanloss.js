@@ -25,9 +25,26 @@ function mdEsc(s) {
   return String(s || '').replace(/[\\`*_[\]<>]/g, '\\$&').replace(/\r?\n+/g, ' ');
 }
 
+/* 解析 README 里上一次生成的区块：项目名 → 原始条目文本（网络抖动时原样保留） */
+function previousSections(md) {
+  const map = new Map();
+  const m = md.match(/<!-- swanlab:auto:start -->([\s\S]*?)<!-- swanlab:auto:end -->/);
+  if (!m) return map;
+  const inner = m[1];
+  const heads = [...inner.matchAll(/^\*\*([^\n*]+?)\*\*(?:：[^\n]*)?$/gm)];
+  for (let i = 0; i < heads.length; i++) {
+    const start = heads[i].index;
+    const end = i + 1 < heads.length ? heads[i + 1].index : inner.length;
+    const key = heads[i][1].replace(/\\([\\`*_[\]<>])/g, '$1').trim().toLowerCase();
+    map.set(key, inner.slice(start, end).trim());
+  }
+  return map;
+}
+
 function buildReadmeBlock(list) {
   const lines = ['<!-- swanlab:auto:start -->'];
   for (const data of list) {
+    if (data.raw) { lines.push(data.raw); lines.push(''); continue; }
     const name = mdEsc(data.projectName || data.project);
     if (data.description) lines.push(`**${name}**：${mdEsc(data.description)}`);
     else lines.push(`**${name}**`);
@@ -53,6 +70,17 @@ function buildReadmeBlock(list) {
 (async () => {
   const slugs = await listProjects(USER);
   console.log(`SwanLab 主页发现项目：${slugs.join(', ')}`);
+
+  let prevProjects = {};
+  let prevSectionMap = new Map();
+  if (fs.existsSync(OUT)) {
+    try {
+      const src = fs.readFileSync(OUT, 'utf8');
+      const mm = src.match(/module\.exports\s*=\s*(\{[\s\S]*\});?\s*$/);
+      if (mm) prevProjects = JSON.parse(mm[1]).projects || {};
+    } catch { /* 旧快照读不出来就当没有 */ }
+  }
+  if (fs.existsSync(README)) prevSectionMap = previousSections(fs.readFileSync(README, 'utf8'));
 
   const projects = {};
   const readmeData = [];
@@ -80,7 +108,18 @@ function buildReadmeBlock(list) {
         lastErr = e;
       }
     }
-    if (!data) { failures.push(`${slug}: ${lastErr && lastErr.message}`); continue; }
+    if (!data) {
+      // 网络抖动/超时不要把 README 已同步的条目删掉：沿用上次内容，快照也保留旧图
+      const raw = prevSectionMap.get(mdEsc(slug).toLowerCase()) || prevSectionMap.get(slug.toLowerCase());
+      if (raw) {
+        readmeData.push({ raw });
+        console.log(`${slug} 暂时取不到（${lastErr && lastErr.message}），沿用 README 里上次的内容`);
+      }
+      const prevKey = `${USER}/${slug}/${METRIC}`.toLowerCase();
+      if (prevProjects[prevKey]) projects[prevKey] = prevProjects[prevKey];
+      failures.push(`${slug}: ${lastErr && lastErr.message}`);
+      continue;
+    }
 
     const entry = { fetchedAt: new Date(data.fetchedAt).toISOString() };
     for (const theme of THEMES) entry[theme] = lossSvg(data, theme);

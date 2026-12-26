@@ -124,6 +124,8 @@ async function getJson(url, init, deadline) {
     try {
       const res = await requestOnce(ip, u, method, payload, Math.min(20000, left));
       if (res.status >= 200 && res.status < 300) {
+        // 204 / 空响应按空结果处理（刚启动的实验还没有标量数据时，标量接口会回 204）
+        if (res.status === 204 || !String(res.text || '').trim()) return null;
         try {
           return JSON.parse(res.text);
         } catch {
