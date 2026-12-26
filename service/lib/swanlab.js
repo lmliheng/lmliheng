@@ -157,7 +157,11 @@ async function fetchExperiments(user, project, meta, deadline) {
     deadline
   );
   const list = (Array.isArray(raw) ? raw : []).filter((e) => e && e.cuid).slice(0, 12);
-  if (!list.length) throw new Error('项目里还没有实验：' + user + '/' + project);
+  if (!list.length) {
+    const err = new Error('项目里还没有实验：' + user + '/' + project);
+    err.noData = true;
+    throw err;
+  }
   return list;
 }
 
@@ -260,7 +264,11 @@ async function fetchCurves(user, project, metric) {
     }))
     .filter((e) => e.metrics.length)
     .sort((a, b) => a.metrics[0].index - b.metrics[0].index);
-  if (!experiments.length) throw new Error(`实验里还没有 ${metric} 数据`);
+  if (!experiments.length) {
+    const err = new Error(`实验里还没有 ${metric} 数据`);
+    err.noData = true;
+    throw err;
+  }
   return {
     user,
     project,
@@ -273,6 +281,19 @@ async function fetchCurves(user, project, metric) {
   };
 }
 
+// 只要项目本身的名字和简介（新项目还没有实验数据时，readme 先用它占位）
+async function projectInfo(user, project) {
+  const deadline = Date.now() + BUDGET_MS;
+  const meta = await getJson(`${BASE}/api/project/${encodeURIComponent(user)}/${encodeURIComponent(project)}`, null, deadline);
+  if (!meta || !meta.cuid) throw new Error('项目不存在或未公开：' + user + '/' + project);
+  return {
+    user,
+    project,
+    projectName: meta.name || project,
+    description: meta.description || '',
+  };
+}
+
 async function curves(user, project, metric) {
   const key = `${user}/${project}/${metric}`.toLowerCase();
   const hit = cache.get(key);
@@ -282,4 +303,4 @@ async function curves(user, project, metric) {
   return data;
 }
 
-module.exports = { curves, listProjects, TTL };
+module.exports = { curves, listProjects, projectInfo, TTL };

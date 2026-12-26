@@ -10,7 +10,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { curves, listProjects } = require('../lib/swanlab');
+const { curves, listProjects, projectInfo } = require('../lib/swanlab');
 const { lossSvg } = require('../lib/swanloss');
 
 const USER = process.env.SWANLAB_USER || 'lmliheng';
@@ -28,14 +28,16 @@ function mdEsc(s) {
 function buildReadmeBlock(list) {
   const lines = ['<!-- swanlab:auto:start -->'];
   for (const data of list) {
-    const link = `https://swanlab.cn/@${encodeURIComponent(data.user)}/${encodeURIComponent(data.project)}`;
-    const img =
-      `${BASE_URL}/api/swanloss?user=${encodeURIComponent(data.user)}` +
-      `&project=${encodeURIComponent(data.project)}&metric=${encodeURIComponent(METRIC)}`;
     const name = mdEsc(data.projectName || data.project);
     if (data.description) lines.push(`**${name}**：${mdEsc(data.description)}`);
     else lines.push(`**${name}**`);
     lines.push('');
+    // 新项目还没有 loss 数据：先只放名称和简介，等第一条数据上来后再补曲线卡片
+    if (data.noCurve) continue;
+    const link = `https://swanlab.cn/@${encodeURIComponent(data.user)}/${encodeURIComponent(data.project)}`;
+    const img =
+      `${BASE_URL}/api/swanloss?user=${encodeURIComponent(data.user)}` +
+      `&project=${encodeURIComponent(data.project)}&metric=${encodeURIComponent(METRIC)}`;
     lines.push('<details>');
     lines.push(`<summary>${name} ${METRIC} 曲线（点击展开）</summary>`);
     lines.push('');
@@ -65,6 +67,17 @@ function buildReadmeBlock(list) {
         lastErr = e;
         console.error(`${slug} 第 ${i + 1} 次取数据失败：${e && e.message}`);
         if (i < 2) await sleep(2000);
+      }
+    }
+    if (!data && lastErr && lastErr.noData) {
+      // 项目公开但还没有实验 / 还没有 loss 数据：先用名称和简介占位，不生成曲线快照
+      try {
+        const info = await projectInfo(USER, slug);
+        readmeData.push({ ...info, noCurve: true });
+        console.log(`已记录 ${slug}：暂无 ${METRIC} 数据，只写名称与简介`);
+        continue;
+      } catch (e) {
+        lastErr = e;
       }
     }
     if (!data) { failures.push(`${slug}: ${lastErr && lastErr.message}`); continue; }
