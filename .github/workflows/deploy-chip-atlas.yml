@@ -52,7 +52,7 @@ jobs:
           VERCEL_PROJECT: chip-atlas
           DIST: dist
           EXPECTED_TEXT: ChipAtlas
-          VERIFY_PATHS: /,/topic/lithography,/topic/memory,/topic/optical,/topic/storage,/topic/compute,/lines,/media,/credits,/media/compute/h100-007.webp,/media/lithography/euv.mp4
+          VERIFY_PATHS: /,/basics,/topic/lithography,/topic/memory,/topic/optical,/topic/storage,/topic/compute,/lines,/media,/credits,/media/compute/h100-007.webp,/media/lithography/euv.mp4
           # 项目备用域名（*-lihengprojects.vercel.app）带 SSO 保护，自检固定用生产域名
           VERIFY_BASE: https://chip-atlas.vercel.app
         run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
