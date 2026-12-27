@@ -51,7 +51,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT: dl-cases
           DIST: dist
-          EXPECTED_TEXT: 手掌检测
+          EXPECTED_TEXT: 方寸
           VERIFY_PATHS: /,/case/hand-landmark,/case/paper-keyboard,/case/silent-speech,/case/wristband-keyboard,/case/translation,/case/asr,/case/voice-conversion,/case/tts,/case/object-detection,/case/ocr,/case/portrait-matting,/case/local-llm,/case/live-captions,/media/hand-1.gif,/media/hand-2.gif,/media/paper-keyboard.gif,/favicon.svg
           # 项目备用域名（*-lihengprojects.vercel.app）带 SSO 保护，自检固定用生产域名
           VERIFY_BASE: https://dl-cases.vercel.app
