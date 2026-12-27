@@ -1,0 +1,58 @@
+name: 部署 方寸 · 深度学习案例
+
+# 站点源码在私有仓库 lmliheng/dl-cases（React + Vite 静态站点）。
+# 改完源码在那边 push，然后在 Actions 手动跑这个。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-dl-cases
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取部署脚本
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: 取站点源码
+        uses: actions/checkout@v4
+        with:
+          repository: lmliheng/dl-cases
+          path: site
+          token: ${{ secrets.LABS_CHECKOUT_TOKEN }}
+
+      - name: 安装依赖并构建
+        working-directory: site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          du -sh dist
+
+      - name: 确保 Vercel 项目存在
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          out=$(curl -s -w '\n%{http_code}' -X POST https://api.vercel.com/v11/projects \
+            -H "Authorization: Bearer $VERCEL_TOKEN" \
+            -H 'content-type: application/json' \
+            -d '{"name":"dl-cases","framework":null}')
+          echo "create project -> $out" | head -c 600; echo
+
+      - name: 部署到 Vercel 并自检
+        working-directory: site
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT: dl-cases
+          DIST: dist
+          EXPECTED_TEXT: 手掌检测
+          VERIFY_PATHS: /,/case/hand-landmark,/case/paper-keyboard,/case/silent-speech,/case/wristband-keyboard,/case/translation,/case/asr,/case/voice-conversion,/case/tts,/case/object-detection,/case/ocr,/case/portrait-matting,/case/local-llm,/case/live-captions,/media/hand-1.gif,/media/hand-2.gif,/media/paper-keyboard.gif,/favicon.svg
+          # 项目备用域名（*-lihengprojects.vercel.app）带 SSO 保护，自检固定用生产域名
+          VERIFY_BASE: https://dl-cases.vercel.app
+        run: node "$GITHUB_WORKSPACE/self/.github/scripts/deploy-static.mjs"
