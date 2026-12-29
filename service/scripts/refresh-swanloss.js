@@ -22,46 +22,112 @@ const THEMES = ['auto', 'light', 'dark'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function mdEsc(s) {
-  return String(s || '').replace(/[\\`*_[\]<>]/g, '\\$&').replace(/\r?\n+/g, ' ');
+  return String(s || '').replace(/[\\`*_[\]<>|]/g, '\\$&').replace(/\r?\n+/g, ' ');
 }
 
-/* 解析 README 里上一次生成的区块：项目名 → 原始条目文本（网络抖动时原样保留） */
+function mdUnesc(s) {
+  return String(s || '').replace(/\\([\\`*_[\]<>|])/g, '$1');
+}
+
+function attrEsc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+function attrUnesc(s) {
+  return String(s || '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+}
+
+/* 拆分 markdown 表格行（\| 是单元格内的竖线，不作为分隔符） */
+function splitTableRow(line) {
+  const s = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  const cells = [];
+  let cur = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\\' && i + 1 < s.length) { cur += s[i] + s[i + 1]; i++; }
+    else if (s[i] === '|') { cells.push(cur.trim()); cur = ''; }
+    else cur += s[i];
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+/* 解析 README 里上一次生成的区块：小写项目名 → {name, description, link, img}（网络抖动时沿用上次一行） */
 function previousSections(md) {
   const map = new Map();
   const m = md.match(/<!-- swanlab:auto:start -->([\s\S]*?)<!-- swanlab:auto:end -->/);
   if (!m) return map;
-  const inner = m[1];
-  const heads = [...inner.matchAll(/^\*\*([^\n*]+?)\*\*(?:：[^\n]*)?$/gm)];
+  const inner = m[1].trim();
+
+  // 新格式：markdown 表格，一行一个实验
+  const tableLines = inner.split(/\r?\n/).filter((l) => l.trim().startsWith('|'));
+  if (tableLines.length >= 3 && /^\|\s*实验\s*\|/.test(tableLines[0])) {
+    for (const line of tableLines.slice(2)) {
+      const cells = splitTableRow(line);
+      if (!cells[0]) continue;
+      const linkMatch = /\[[^\]]*\]\(([^)]+)\)/.exec(cells[0]);
+      const link = linkMatch ? linkMatch[1] : '';
+      const name = mdUnesc(cells[0].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*/g, '')).trim();
+      if (!name) continue;
+      const desc = mdUnesc(cells[1] || '').replace(/^—$/, '');
+      const imgMatch = /<img[^>]+src="([^"]+)"/.exec(cells[2] || '');
+      map.set(name.toLowerCase(), { name, description: desc, link, img: imgMatch ? attrUnesc(imgMatch[1]) : '' });
+    }
+    if (map.size) return map;
+  }
+
+  // 旧格式（**名字**：简介 + <details> 曲线）：首次升级时兼容读取
+  const heads = [...inner.matchAll(/^\*\*([^\n*]+?)\*\*(?:：([^\n]*))?$/gm)];
   for (let i = 0; i < heads.length; i++) {
     const start = heads[i].index;
     const end = i + 1 < heads.length ? heads[i + 1].index : inner.length;
-    const key = heads[i][1].replace(/\\([\\`*_[\]<>])/g, '$1').trim().toLowerCase();
-    map.set(key, inner.slice(start, end).trim());
+    const block = inner.slice(start, end).trim();
+    const name = mdUnesc(heads[i][1]).trim();
+    if (!name) continue;
+    const desc = mdUnesc(heads[i][2] || '');
+    const imgM = /\[!\[[^\]]*\]\(([^)]+)\)\]\(([^)]+)\)/.exec(block);
+    map.set(name.toLowerCase(), {
+      name,
+      description: desc,
+      link: imgM ? imgM[2] : '',
+      img: imgM ? imgM[1] : '',
+    });
   }
   return map;
 }
 
+function curveCell({ name, link, img }) {
+  if (!img) return '—';
+  const tag = `<img src="${attrEsc(img)}" alt="${attrEsc(name + ' ' + METRIC + ' 曲线')}" width="300">`;
+  return link ? `<a href="${attrEsc(link)}">${tag}</a>` : tag;
+}
+
 function buildReadmeBlock(list) {
   const lines = ['<!-- swanlab:auto:start -->'];
+  lines.push('| 实验 | 简介 | Loss 曲线 |');
+  lines.push('| --- | --- | --- |');
   for (const data of list) {
-    if (data.raw) { lines.push(data.raw); lines.push(''); continue; }
-    const name = mdEsc(data.projectName || data.project);
-    if (data.description) lines.push(`**${name}**：${mdEsc(data.description)}`);
-    else lines.push(`**${name}**`);
-    lines.push('');
-    // 新项目还没有 loss 数据：先只放名称和简介，等第一条数据上来后再补曲线卡片
-    if (data.noCurve) continue;
-    const link = `https://swanlab.cn/@${encodeURIComponent(data.user)}/${encodeURIComponent(data.project)}`;
-    const img =
-      `${BASE_URL}/api/swanloss?user=${encodeURIComponent(data.user)}` +
-      `&project=${encodeURIComponent(data.project)}&metric=${encodeURIComponent(METRIC)}`;
-    lines.push('<details>');
-    lines.push(`<summary>${name} ${METRIC} 曲线（点击展开）</summary>`);
-    lines.push('');
-    lines.push(`[![${name} ${METRIC} 曲线](${img})](${link})`);
-    lines.push('');
-    lines.push('</details>');
-    lines.push('');
+    let entry;
+    if (data.raw) {
+      entry = data.raw;
+    } else {
+      const user = data.user || USER;
+      const project = data.project;
+      entry = {
+        name: data.projectName || project,
+        description: data.description || '',
+        link: `https://swanlab.cn/@${encodeURIComponent(user)}/${encodeURIComponent(project)}`,
+        // 新项目还没有 loss 数据：先只放名称和简介，等第一条数据上来后再补曲线
+        img: data.noCurve
+          ? ''
+          : `${BASE_URL}/api/swanloss?user=${encodeURIComponent(user)}` +
+            `&project=${encodeURIComponent(project)}&metric=${encodeURIComponent(METRIC)}`,
+      };
+    }
+    const nameCell = entry.link
+      ? `[**${mdEsc(entry.name)}**](${entry.link})`
+      : `**${mdEsc(entry.name)}**`;
+    const descCell = entry.description ? mdEsc(entry.description) : '—';
+    lines.push(`| ${nameCell} | ${descCell} | ${curveCell(entry)} |`);
   }
   lines.push('<!-- swanlab:auto:end -->');
   return lines.join('\n');
@@ -110,9 +176,10 @@ function buildReadmeBlock(list) {
     }
     if (!data) {
       // 网络抖动/超时不要把 README 已同步的条目删掉：沿用上次内容，快照也保留旧图
-      const raw = prevSectionMap.get(mdEsc(slug).toLowerCase()) || prevSectionMap.get(slug.toLowerCase());
-      if (raw) {
-        readmeData.push({ raw });
+      const prev = prevSectionMap.get(slug.toLowerCase()) ||
+        [...prevSectionMap.values()].find((x) => x.name.toLowerCase() === slug.toLowerCase());
+      if (prev) {
+        readmeData.push({ raw: prev });
         console.log(`${slug} 暂时取不到（${lastErr && lastErr.message}），沿用 README 里上次的内容`);
       }
       const prevKey = `${USER}/${slug}/${METRIC}`.toLowerCase();
