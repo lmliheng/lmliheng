@@ -1,7 +1,9 @@
 **正在做的实验**：[swanlab.cn/@lmliheng](https://swanlab.cn/@lmliheng)
 
 <!-- swanlab:auto:start -->
-**Adelie2**：总参数 3B，MoE(32 个路由专家，top\_k = 2，d\_expert = 1024) ，激活参数 0.5B，上下文 8k，数据 60B tokens，采用 swiglu，分组查询注意力头 + 旋转位置编码 RoPE + QK 归一化（QK norm）， 线性注意力 + 少数标准注意力, 基于华为Ascend 910 A3，预训练和指令微调
+**Adelie-VL**：Adelie2 外挂视觉编码器。分阶段冻结训练，先对齐映射层（冻结 ViT 和 LLM，只训 projector），后做多模态指令微调（共享解冻 LLM 或 LoRA，学习率调小，并混入一部分纯文本数据防遗忘）
+
+**Adelie2**：总参数 3B，MoE(32 个路由专家，top\_k = 2，d\_expert = 1024) ，激活参数 0.5B，上下文 8k，数据 60B tokens，采用 swiglu，分组查询注意力头 + 旋转位置编码 RoPE + QK norm， 线性注意力 + 少数标准注意力, 基于华为Ascend 910 A3。算力用在预训练和指令微调
 
 <details>
 <summary>Adelie2 loss 曲线（点击展开）</summary>
